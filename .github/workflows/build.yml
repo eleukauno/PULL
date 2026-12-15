@@ -1,0 +1,52 @@
+name: Build PULL
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+          - os: macos-latest
+            name: macOS
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build -A x64
+
+      - name: Configurar (macOS, Intel + Apple Silicon)
+        if: runner.os == 'macOS'
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Compilar
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Empaquetar
+        shell: bash
+        run: |
+          mkdir -p out
+          cp -R build/Pull_artefacts/Release/VST3/PULL.vst3 out/
+          if [ "$RUNNER_OS" == "macOS" ]; then
+            cp -R build/Pull_artefacts/Release/AU/PULL.component out/
+            cp -R build/Pull_artefacts/Release/Standalone/PULL.app out/
+            # firma local (ad-hoc) para que macOS lo deje cargar
+            codesign --force --deep -s - out/PULL.vst3 out/PULL.component out/PULL.app
+          else
+            cp build/Pull_artefacts/Release/Standalone/PULL.exe out/
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PULL-${{ matrix.name }}
+          path: out
